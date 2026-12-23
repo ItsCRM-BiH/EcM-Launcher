@@ -1,5 +1,6 @@
 # Construieste EcM Launcher pentru Windows si Linux.
-# Porneste la fiecare tag "v*" (ex. v0.1.0) si creeaza un release (ciorna) cu installerele.
+# Porneste la fiecare tag "v*" (ex. v0.2.0): construieste installerele, le pune in release
+# si adauga SHA256SUMS.txt, folosit de actualizarea automata din launcher.
 name: release
 
 on:
@@ -47,4 +48,20 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "EcM Launcher ${{ github.ref_name }}"
           releaseBody: "Descarca installerul pentru sistemul tau mai jos."
-          releaseDraft: true
+          releaseDraft: false
+
+  checksums:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir assets && cd assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --skip-existing
+          rm -f SHA256SUMS.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber

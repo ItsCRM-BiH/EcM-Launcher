@@ -10,6 +10,17 @@ Launcher universal pentru jocuri, pentru Windows și Linux. Construit cu Tauri 2
 - **Estimator VRAM** care detectează placa video, arată cât consumă fiecare setare și are buton **„Ajustează să încapă”**.
 - **Benchmark GPU** sintetic, cu 24 de rezoluții, filtru de format (16:9, 16:10, 21:9, 32:9, 4:3, 5:4), 3 niveluri de încărcare, FPS mediu, 1% low, scor și istoric.
 - **6 teme** (Midnight, Ember, Forest, Neon, Arctic, Mono) și **6 limbi** (română, engleză, spaniolă, franceză, germană, italiană).
+- **Profiluri de consolă**: Series S, Series X, PS5 Pro, care imită setările versiunilor de consolă.
+- **Scurtătură pe Desktop** care pornește jocul direct, cu setările din launcher (`EcM Launcher.exe --launch <id>`).
+- **Runtime**: verifică Visual C++, DirectX, .NET și WebView2 pe Windows, respectiv Wine, Vulkan, GameMode și MangoHud pe Linux. Are link de descărcare pentru ce lipsește.
+- **Salvări**: backup manual sau automat înainte de fiecare pornire, restaurare cu un click și păstrarea ultimelor 15 copii. Înainte de restaurare se face automat un backup al stării curente.
+- **Actualizare automată** din Releases-ul acestui repository. Installerul descărcat e verificat cu SHA256 înainte de rulare.
+
+## Publicarea unei versiuni noi
+
+1. Schimbă versiunea în `src-tauri/tauri.conf.json` și `src-tauri/Cargo.toml`.
+2. Creează un tag nou, de exemplu `v0.3.0` (din Releases → Create a new release, sau cu `git tag v0.3.0 && git push --tags`).
+3. Workflow-ul construiește installerele, le pune în release și adaugă `SHA256SUMS.txt`. Launcher-ele deja instalate văd automat versiunea nouă.
 
 ## Stabilitate
 
