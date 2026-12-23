@@ -195,7 +195,8 @@
     if (!isWindows && g.fpsCap > 0) env.VKD3D_FRAME_RATE = String(g.fpsCap);
     for (const line of (game.env || "").split(/\r?\n/)) {
       const i = line.indexOf("=");
-      if (i > 0) env[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+      // valorile pot folosi aceleasi variabile ca argumentele, ex. LARP_RESOLUTION={width}x{height}
+      if (i > 0) env[line.slice(0, i).trim()] = expand(line.slice(i + 1).trim(), tk);
     }
     const wrapper = isWindows ? [] : splitArgs(game.wrapper);
     return { args, env, wrapper, preset };
