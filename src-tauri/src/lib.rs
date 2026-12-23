@@ -1,4 +1,9 @@
 mod gpu;
+mod runtime;
+mod saves;
+mod shortcut;
+mod updater;
+mod util;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -13,6 +18,8 @@ use tauri_plugin_dialog::DialogExt;
 #[derive(Default)]
 struct AppState {
     running: Mutex<HashMap<String, u32>>,
+    /// jocul cerut cu `--launch <id>` (dintr-o scurtatura de pe Desktop)
+    pending_launch: Mutex<Option<String>>,
 }
 
 #[derive(Serialize)]
@@ -134,6 +141,26 @@ async fn system_info() -> SystemInfo {
         ram_mb: sys.total_memory() / (1024 * 1024),
         gpus: gpu::detect(),
     }
+}
+
+#[tauri::command]
+async fn pick_folder(app: AppHandle, title: String) -> Option<String> {
+    app.dialog().file().set_title(title).blocking_pick_folder().map(|p| p.to_string())
+}
+
+/// Interfata il cere la pornire: daca launcher-ul a fost deschis dintr-o scurtatura.
+#[tauri::command]
+async fn take_pending_launch(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    Ok(state.pending_launch.lock().unwrap().take())
+}
+
+#[tauri::command]
+fn app_meta(app: AppHandle) -> serde_json::Value {
+    serde_json::json!({
+        "version": app.package_info().version.to_string(),
+        "repo": updater::REPO,
+        "os": std::env::consts::OS,
+    })
 }
 
 #[tauri::command]
@@ -354,11 +381,15 @@ pub fn run() {
 
     tauri::Builder::default()
         // trebuie sa fie primul: a doua pornire doar aduce in fata fereastra existenta
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.show();
                 let _ = w.set_focus();
+            }
+            // scurtatura folosita cat launcher-ul era deja deschis
+            if let Some(id) = shortcut::launch_arg(&args) {
+                let _ = app.emit("launch-request", id);
             }
         }))
         .plugin(
@@ -373,7 +404,10 @@ pub fn run() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(AppState::default())
+        .manage(AppState {
+            pending_launch: Mutex::new(shortcut::launch_arg(&std::env::args().collect::<Vec<_>>())),
+            ..Default::default()
+        })
         .invoke_handler(tauri::generate_handler![
             system_info,
             check_paths,
@@ -386,7 +420,20 @@ pub fn run() {
             write_game_config,
             open_folder,
             open_log_dir,
-            log_frontend
+            log_frontend,
+            pick_folder,
+            take_pending_launch,
+            app_meta,
+            saves::backup_saves,
+            saves::list_backups,
+            saves::restore_backup,
+            saves::delete_backup,
+            saves::backups_dir,
+            shortcut::create_shortcut,
+            runtime::runtime_status,
+            updater::check_update,
+            updater::install_update,
+            updater::open_url
         ])
         .setup(|app| {
             log::info!("EcM Launcher {} pornit", app.package_info().version);
