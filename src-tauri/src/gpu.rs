@@ -3,7 +3,7 @@
 //! ale sistemului (registry pe Windows, /sys si lspci pe Linux).
 
 use serde::Serialize;
-use std::process::Command;
+use crate::util::{hidden_command, output_timeout};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct GpuInfo {
@@ -25,39 +25,6 @@ fn vendor_from_name(name: &str) -> String {
         "Intel".into()
     } else {
         "Necunoscut".into()
-    }
-}
-
-fn hidden_command(program: &str) -> Command {
-    #[allow(unused_mut)]
-    let mut cmd = Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    cmd
-}
-
-/// Ruleaza o comanda externa, dar renunta dupa `secs` secunde (un driver blocat
-/// sau un PowerShell lent nu trebuie sa tina pe loc launcher-ul).
-fn output_timeout(mut cmd: Command, secs: u64) -> Option<std::process::Output> {
-    use std::process::Stdio;
-    use std::time::{Duration, Instant};
-    let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null()).spawn().ok()?;
-    let deadline = Instant::now() + Duration::from_secs(secs);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => return child.wait_with_output().ok(),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(40)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                log::warn!("comanda de detectare GPU a depasit {secs}s si a fost oprita");
-                return None;
-            }
-        }
     }
 }
 
