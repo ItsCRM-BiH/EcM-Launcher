@@ -56,13 +56,25 @@
   };
   const PRESET_ORDER = ["maxfps", "performance", "balanced", "quality", "ultra", "handheld"];
 
+  // Profiluri care imita setarile versiunilor de consola. Pastreaza rezolutia monitorului
+  // si folosesc scala de randare + upscaling, ca pe console.
+  Object.assign(PRESETS, {
+    seriess: { fpsCap: 60, vsync: true, renderScale: 67, upscaler: "fsr", frameGen: false, aa: "taa",
+      textures: "medium", shadows: "medium", reflections: "low", ao: "medium", drawDistance: "medium", rayTracing: "off" },
+    seriesx: { fpsCap: 60, vsync: true, renderScale: 77, upscaler: "fsr", frameGen: false, aa: "taa",
+      textures: "high", shadows: "high", reflections: "medium", ao: "high", drawDistance: "high", rayTracing: "off" },
+    ps5pro: { fpsCap: 60, vsync: true, renderScale: 85, upscaler: "fsr", frameGen: false, aa: "taa",
+      textures: "ultra", shadows: "high", reflections: "high", ao: "high", drawDistance: "ultra", rayTracing: "low" },
+  });
+  const CONSOLE_ORDER = ["seriess", "seriesx", "ps5pro"];
+
   function applyPreset(gfx, id) {
     return { ...gfx, ...PRESETS[id] };
   }
 
   /** Ce preset se potriveste exact cu setarile curente (sau "custom"). */
   function matchPreset(gfx) {
-    for (const id of PRESET_ORDER) {
+    for (const id of [...PRESET_ORDER, ...CONSOLE_ORDER]) {
       const p = PRESETS[id];
       if (Object.keys(p).every((k) => gfx[k] === p[k])) return id;
     }
@@ -190,7 +202,7 @@
   }
 
   window.Engine = {
-    RESOLUTIONS, ASPECTS, SETTINGS, PRESETS, PRESET_ORDER, TEMPLATES, base,
+    RESOLUTIONS, ASPECTS, SETTINGS, PRESETS, PRESET_ORDER, CONSOLE_ORDER, TEMPLATES, base,
     applyPreset, matchPreset, estimateVram, trimToFit, buildLaunch, splitArgs,
   };
 })();
