@@ -41,17 +41,42 @@ jobs:
 
       - run: npm install
 
+      - name: Note de release
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo 'body<<NOTES_EOF'
+            cat RELEASE_NOTES.md 2>/dev/null || echo "Descarcă installerul pentru sistemul tău mai jos."
+            echo 'NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "EcM Launcher ${{ github.ref_name }}"
-          releaseBody: "Descarca installerul pentru sistemul tau mai jos."
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
+
+      # varianta portabila: pe Windows (MSVC) executabilul nu are nevoie de alte fisiere
+      - name: Portabil Windows
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $exe = Get-ChildItem src-tauri/target/release -Filter *.exe -File | Where-Object { $_.Name -notmatch 'build-script' } | Select-Object -First 1
+          New-Item -ItemType Directory -Force portable | Out-Null
+          Copy-Item $exe.FullName "portable/EcM Launcher.exe"
+          Compress-Archive -Path "portable/*" -DestinationPath EcM-Launcher-win64-portable.zip -Force
+          gh release upload "${{ github.ref_name }}" EcM-Launcher-win64-portable.zip --repo "${{ github.repository }}" --clobber
 
   checksums:
     needs: build
+    # ruleaza si daca una dintre platforme a esuat
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: SHA256SUMS.txt
