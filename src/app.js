@@ -630,7 +630,7 @@
       const st = c.installed === true ? "ok" : c.installed === false ? "bad" : "unk";
       return `<div class="rt-row">
         <div class="rt-dot ${st}">${st === "ok" ? "✓" : st === "bad" ? "!" : "?"}</div>
-        <div><div class="rt-name">${esc(c.name)}</div>
+        <div><div class="rt-name">${esc(I18N.LANGS[I18N.lang]?.["rt." + c.id] ?? I18N.LANGS.en["rt." + c.id] ?? c.name)}</div>
           <div class="rt-detail">${st === "ok" ? t("runtime.ok") : st === "bad" ? t("runtime.missing") : t("runtime.unknown")}${c.detail ? " · " + esc(c.detail) : ""}</div></div>
         <div>${c.url && st !== "ok" ? `<button class="btn btn-small btn-play" data-url="${esc(c.url)}">${t("runtime.install")}</button>`
           : c.url ? `<button class="link-btn small" data-url="${esc(c.url)}">${t("runtime.site")}</button>` : ""}</div>
