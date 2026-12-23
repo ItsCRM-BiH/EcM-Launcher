@@ -18,6 +18,22 @@
     stop_game: async () => {},
     check_paths: async ({ paths }) => paths.map(() => true),
     open_log_dir: async () => {},
+    pick_folder: async () => (isWindows ? "C:\\Users\\demo\\Documents\\My Games\\Demo" : "/home/user/.local/share/demo"),
+    take_pending_launch: async () => null,
+    app_meta: async () => ({ version: "0.2.0", repo: "ItsCRM-BiH/EcM-Launcher", os: "demo" }),
+    backup_saves: async () => ({ id: String(Date.now()), date: Date.now() / 1000, label: "", sizeBytes: 123456, files: 4 }),
+    list_backups: async () => [{ id: "1", date: Date.now() / 1000 - 3600, label: "auto", sizeBytes: 2400000, files: 12 },
+      { id: "2", date: Date.now() / 1000 - 86400, label: "", sizeBytes: 2300000, files: 12 }],
+    restore_backup: async () => {}, delete_backup: async () => {}, backups_dir: async () => "/tmp",
+    create_shortcut: async ({ name }) => `Desktop/${name}.lnk`,
+    runtime_status: async () => [
+      { id: "vc64", name: "Visual C++ 2015–2022 (x64)", installed: true, detail: "v14.40", url: "https://aka.ms/vs/17/release/vc_redist.x64.exe" },
+      { id: "dx", name: "DirectX End-User Runtime (jocuri vechi)", installed: false, detail: "d3dx9 / xinput1_3", url: "https://www.microsoft.com/download/details.aspx?id=35" },
+      { id: "dotnet", name: ".NET Desktop Runtime", installed: true, detail: "8.0.11", url: "https://dotnet.microsoft.com/download/dotnet" },
+      { id: "webview2", name: "Microsoft Edge WebView2", installed: true, detail: "131.0", url: "" }],
+    check_update: async () => ({ current: "0.2.0", latest: "v0.2.0", newer: false, notes: "", page: "", assetName: null, assetUrl: null, assetSize: 0, sha256: null }),
+    install_update: async () => {},
+    open_url: async ({ url }) => window.open(url, "_blank"),
     log_frontend: async () => {},
     write_game_config: async ({ exe }) => exe + "/../ecm-graphics.json",
     open_folder: async () => {},
@@ -32,11 +48,13 @@
   };
   const defaults = () => ({
     version: 1, theme: "midnight", lang: navigator.language?.slice(0, 2) in I18N.LANGS ? navigator.language.slice(0, 2) : "ro",
-    minimizeOnPlay: true, vramOverrideMb: 0, selectedGameId: null, games: [], benchHistory: [],
+    minimizeOnPlay: true, autoUpdate: true, vramOverrideMb: 0, selectedGameId: null, games: [], benchHistory: [],
     bench: { aspect: "16:9", res: "1920x1080", load: "medium", seconds: 20 },
   });
   let S = defaults();
   let sys = null;
+  let meta = { version: "", repo: "", os: "" };
+  let update = null;
   const running = new Set();
   const missing = new Set(); // jocuri al caror executabil a fost mutat sau sters
 
@@ -86,6 +104,8 @@
     return `background: radial-gradient(120% 90% at 80% 10%, hsl(${(h + 40) % 360} 85% 55% / .9), transparent 60%),
       linear-gradient(160deg, hsl(${h} 70% 38%), hsl(${(h + 200) % 360} 60% 14%));`;
   }
+  const tf = (key, vars) => t(key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+  const fmtSize = (b) => (b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB");
   const initials = (n) => (n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 
   /* ================= NAVIGARE ================= */
@@ -94,6 +114,7 @@
     $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + id));
     if (id === "graphics") renderGraphics();
     if (id === "system") renderSystem();
+    if (id === "runtime") renderRuntime();
   }
   $$(".nav-item").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
 
@@ -111,8 +132,12 @@
     $("#btnPlay").disabled = !g || isMissing;
     $("#btnPlay").title = isMissing ? t("library.missing") : "";
     $("#missingNote").hidden = !isMissing;
-    $("#btnEdit").disabled = !g;
-    $("#btnFolder").disabled = !g;
+    ["#btnEdit", "#btnFolder", "#btnSaves", "#btnShortcut", "#btnGameSettings"].forEach((sel) => ($(sel).disabled = !g));
+    $(".console-row").style.display = g ? "" : "none";
+    const curP = g ? Engine.matchPreset(g.graphics) : null;
+    $("#consoleSeg").innerHTML = Engine.CONSOLE_ORDER.map((id) =>
+      `<button data-console="${id}" class="${curP === id ? "active" : ""}">${t("console." + id)}</button>`).join("");
+    $$("#consoleSeg button").forEach((b) => b.addEventListener("click", () => setPreset(b.dataset.console)));
     const isRunning = g && running.has(g.id);
     $("#btnPlay").classList.toggle("running", !!isRunning);
     $("#btnPlay").innerHTML = isRunning ? `<span>●</span> ${t("library.running")}` : `<span>▶</span> ${t("library.play")}`;
@@ -152,6 +177,11 @@
     const g = game();
     if (!g || running.has(g.id)) return;
     const { args, env, wrapper, preset } = Engine.buildLaunch(g, isWindows);
+    if (g.autoBackup && g.savesDir) {
+      // backup-ul nu trebuie sa impiedice pornirea jocului
+      await invoke("backup_saves", { gameId: g.id, savesDir: g.savesDir, label: "auto" })
+        .catch((e) => toast(`${t("saves.autoFail")}: ${e}`, true));
+    }
     try {
       if (g.writeConfig) {
         const cfg = JSON.stringify({ generator: "EcM Launcher", preset, ...g.graphics }, null, 2);
@@ -197,6 +227,27 @@
   $("#btnEdit").addEventListener("click", () => game() && openEditor(game()));
   $("#btnFolder").addEventListener("click", () => game() && invoke("open_folder", { path: game().exe }).catch((e) => toast(String(e), true)));
   $("#btnAddGame").addEventListener("click", () => openEditor(null));
+  $("#btnGameSettings").addEventListener("click", () => showPage("graphics"));
+  $("#btnRuntime").addEventListener("click", () => showPage("runtime"));
+  $("#btnShortcut").addEventListener("click", async () => {
+    const g = game();
+    if (!g) return;
+    try {
+      await invoke("create_shortcut", { gameId: g.id, name: g.name, icon: g.exe });
+      toast(t("shortcut.done"));
+    } catch (e) { toast(String(e), true); }
+  });
+
+  /* ---------- pornire din scurtatura de pe Desktop ---------- */
+  function launchById(id) {
+    if (!S.games.some((g) => g.id === id)) return toast(t("shortcut.unknown"), true);
+    S.selectedGameId = id;
+    save();
+    showPage("library");
+    renderLibrary();
+    play();
+  }
+  if (isTauri) window.__TAURI__.event.listen("launch-request", ({ payload }) => launchById(payload));
 
   /* ================= EDITOR JOC ================= */
   let editing = null;
@@ -212,6 +263,8 @@
     $("#fEnv").value = g?.env || "";
     $("#fWorkdir").value = g?.workingDir || "";
     $("#fWriteCfg").checked = !!g?.writeConfig;
+    $("#fSaves").value = g?.savesDir || "";
+    $("#fAutoBackup").checked = !!g?.autoBackup;
     $("#btnDelete").style.visibility = g ? "visible" : "hidden";
     $("#fWrapper").closest(".field").style.display = isWindows ? "none" : "";
     syncTemplateField();
@@ -233,9 +286,13 @@
       $("#fName").value = file.replace(/[-_.]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
     }
   });
+  $("#btnBrowseSaves").addEventListener("click", async () => {
+    const p = await invoke("pick_folder", { title: t("saves.pick") });
+    if (p) $("#fSaves").value = p;
+  });
   $("#btnCancel").addEventListener("click", () => ($("#gameModal").hidden = true));
   $("#gameModal").addEventListener("click", (e) => { if (e.target.id === "gameModal") $("#gameModal").hidden = true; });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#gameModal").hidden = true; });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $$(".modal").forEach((m) => (m.hidden = true)); });
 
   $("#btnSave").addEventListener("click", () => {
     const exe = $("#fExe").value.trim();
@@ -245,6 +302,7 @@
       engine: $("#fEngine").value, argTemplate: $("#fEngine").value === "custom" ? $("#fTemplate").value : "",
       wrapper: $("#fWrapper").value.trim(), extraArgs: $("#fExtra").value.trim(), env: $("#fEnv").value,
       workingDir: $("#fWorkdir").value.trim(), writeConfig: $("#fWriteCfg").checked,
+      savesDir: $("#fSaves").value.trim(), autoBackup: $("#fAutoBackup").checked,
     };
     if (editing) Object.assign(editing, data);
     else {
@@ -285,7 +343,8 @@
 
   function renderGraphics() {
     const g = game();
-    $("#gfxGameName").textContent = g ? g.name : t("graphics.noGame");
+    const active = g && Engine.CONSOLE_ORDER.includes(Engine.matchPreset(g.graphics)) ? ` · ${t("console.label")}: ${t("console." + Engine.matchPreset(g.graphics))}` : "";
+    $("#gfxGameName").textContent = g ? g.name + active : t("graphics.noGame");
     $(".gfx-layout").style.display = g ? "" : "none";
     $("#presetRow").style.display = g ? "" : "none";
     if (!g) return;
@@ -463,6 +522,139 @@
     $("#gpuChip").innerHTML = g ? `<b style="color:var(--text)">${esc(g.name)}</b><br>${availableVram() ? (availableVram() / 1024).toFixed(1) + " GB VRAM" : ""}` : "—";
   }
 
+  /* ================= SALVARI ================= */
+  async function openSaves() {
+    const g = game();
+    if (!g) return;
+    $("#savesModal").hidden = false;
+    $("#savesPath").textContent = g.savesDir ? g.savesDir : t("saves.noFolder");
+    $("#btnBackupNow").disabled = !g.savesDir;
+    await renderBackups();
+  }
+  async function renderBackups() {
+    const g = game();
+    const list = await invoke("list_backups", { gameId: g.id }).catch((e) => (toast(String(e), true), []));
+    const lbl = (l) => (l === "auto" ? t("saves.labelAuto") : l === "inainte" ? t("saves.labelBefore") : t("saves.labelManual"));
+    $("#backupList").innerHTML = list.length
+      ? `<tr><th>${t("bench.date")}</th><th>${t("saves.type")}</th><th>${t("saves.size")}</th><th></th></tr>` +
+        list.map((b) => `<tr><td>${new Date(b.date * 1000).toLocaleString(I18N.lang)}</td><td>${lbl(b.label)}</td>
+          <td>${fmtSize(b.sizeBytes)} · ${b.files}</td>
+          <td style="text-align:right;white-space:nowrap"><button class="link-btn" data-restore="${b.id}">↺ ${t("saves.restore")}</button>
+          <button class="link-btn" data-del="${b.id}" style="color:var(--danger)">✕</button></td></tr>`).join("")
+      : `<tr><td class="muted">${t("saves.none")}</td></tr>`;
+    $$("#backupList [data-restore]").forEach((b) => b.addEventListener("click", async () => {
+      if (!g.savesDir) return toast(t("saves.noFolder"), true);
+      if (!confirm(t("saves.restoreConfirm"))) return;
+      try {
+        await invoke("restore_backup", { gameId: g.id, backupId: b.dataset.restore, savesDir: g.savesDir });
+        toast(t("saves.restored"));
+        renderBackups();
+      } catch (e) { toast(String(e), true); }
+    }));
+    $$("#backupList [data-del]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm(t("saves.deleteConfirm"))) return;
+      await invoke("delete_backup", { gameId: g.id, backupId: b.dataset.del }).catch((e) => toast(String(e), true));
+      renderBackups();
+    }));
+  }
+  $("#btnSaves").addEventListener("click", openSaves);
+  $("#btnSavesClose").addEventListener("click", () => ($("#savesModal").hidden = true));
+  $("#savesModal").addEventListener("click", (e) => { if (e.target.id === "savesModal") $("#savesModal").hidden = true; });
+  $("#btnBackupNow").addEventListener("click", async () => {
+    const g = game();
+    try {
+      const b = await invoke("backup_saves", { gameId: g.id, savesDir: g.savesDir, label: null });
+      toast(`${t("saves.done")}: ${b.files} · ${fmtSize(b.sizeBytes)}`);
+      renderBackups();
+    } catch (e) { toast(String(e), true); }
+  });
+  $("#btnSavesFolder").addEventListener("click", async () => {
+    const dir = await invoke("backups_dir", { gameId: game().id }).catch(() => null);
+    if (dir) invoke("open_folder", { path: dir }).catch((e) => toast(String(e), true));
+  });
+
+  /* ================= RUNTIME ================= */
+  let runtimeCache = null;
+  async function renderRuntime(force = false) {
+    if (!runtimeCache || force) {
+      $("#runtimeList").innerHTML = `<p class="muted">${t("runtime.checking")}</p>`;
+      runtimeCache = await invoke("runtime_status").catch((e) => (toast(String(e), true), []));
+    }
+    const items = runtimeCache;
+    $("#runtimeList").innerHTML = items.map((c) => {
+      const st = c.installed === true ? "ok" : c.installed === false ? "bad" : "unk";
+      return `<div class="rt-row">
+        <div class="rt-dot ${st}">${st === "ok" ? "✓" : st === "bad" ? "!" : "?"}</div>
+        <div><div class="rt-name">${esc(c.name)}</div>
+          <div class="rt-detail">${st === "ok" ? t("runtime.ok") : st === "bad" ? t("runtime.missing") : t("runtime.unknown")}${c.detail ? " · " + esc(c.detail) : ""}</div></div>
+        <div>${c.url && st !== "ok" ? `<button class="btn btn-small btn-play" data-url="${esc(c.url)}">${t("runtime.install")}</button>`
+          : c.url ? `<button class="link-btn small" data-url="${esc(c.url)}">${t("runtime.site")}</button>` : ""}</div>
+      </div>`;
+    }).join("") || `<p class="muted">—</p>`;
+    $$("#runtimeList [data-url]").forEach((b) => b.addEventListener("click", () =>
+      invoke("open_url", { url: b.dataset.url }).catch((e) => toast(String(e), true))));
+  }
+  $("#btnRuntimeRefresh").addEventListener("click", () => renderRuntime(true));
+
+  /* ================= ACTUALIZARI ================= */
+  async function checkUpdate(manual) {
+    $("#updateStatus").textContent = t("update.checking");
+    try {
+      update = await invoke("check_update");
+      $("#updatePill").hidden = !update.newer;
+      $("#updatePill").textContent = "⬆ " + tf("update.available", { v: update.latest });
+      $("#updateStatus").textContent = update.newer ? tf("update.available", { v: update.latest }) : tf("update.latest", { v: meta.version });
+      if (update.newer && (manual || S.skippedVersion !== update.latest)) openUpdate();
+      else if (manual) toast(tf("update.latest", { v: meta.version }));
+    } catch (e) {
+      $("#updateStatus").textContent = "";
+      if (manual) toast(`${t("update.error")}: ${e}`, true);
+      logUi("warn", "check_update: " + e);
+    }
+  }
+  function openUpdate() {
+    if (!update) return;
+    $("#updateTitle").textContent = tf("update.available", { v: update.latest });
+    $("#updateNotes").textContent = update.notes || "—";
+    $("#updateProgWrap").hidden = true;
+    $("#btnUpdateInstall").disabled = !update.assetUrl;
+    $("#updateHint").textContent = !update.assetUrl ? t("update.noAsset") : update.sha256 ? t("update.verified") : t("update.noHash");
+    $("#updateModal").hidden = false;
+  }
+  $("#updatePill").addEventListener("click", openUpdate);
+  $("#btnCheckUpdate").addEventListener("click", () => checkUpdate(true));
+  $("#btnCheckUpdate2").addEventListener("click", () => checkUpdate(true));
+  $("#btnUpdateLater").addEventListener("click", () => {
+    S.skippedVersion = update?.latest; save();
+    $("#updateModal").hidden = true;
+  });
+  $("#btnUpdatePage").addEventListener("click", () => {
+    const url = update?.page || `https://github.com/${meta.repo}/releases`;
+    invoke("open_url", { url }).catch((e) => toast(String(e), true));
+  });
+  $("#btnGithub").addEventListener("click", () =>
+    invoke("open_url", { url: `https://github.com/${meta.repo}` }).catch((e) => toast(String(e), true)));
+  $("#btnUpdateInstall").addEventListener("click", async () => {
+    if (!update?.assetUrl) return;
+    if (!update.sha256 && !confirm(t("update.noHash") + "\n\n" + t("update.continue"))) return;
+    $("#btnUpdateInstall").disabled = true;
+    $("#updateProgWrap").hidden = false;
+    $("#updateHint").textContent = t("update.downloading");
+    await flushSave();
+    try {
+      await invoke("install_update", { url: update.assetUrl, name: update.assetName, sha256: update.sha256 });
+    } catch (e) {
+      toast(String(e), true);
+      $("#btnUpdateInstall").disabled = false;
+      $("#updateHint").textContent = String(e);
+    }
+  });
+  if (isTauri) window.__TAURI__.event.listen("update-progress", ({ payload }) => {
+    const pct = payload.total ? (payload.done / payload.total) * 100 : 0;
+    $("#updateProg").style.width = pct + "%";
+    $("#updateHint").textContent = `${t("update.downloading")} ${fmtSize(payload.done)}${payload.total ? " / " + fmtSize(payload.total) : ""}`;
+  });
+
   /* ================= SETARI ================= */
   function renderSettings() {
     $("#themeGrid").innerHTML = Object.entries(THEMES).map(([id, [bg, a, b]]) => `
@@ -473,10 +665,12 @@
     $$("#themeGrid .theme-sw").forEach((b) => b.addEventListener("click", () => { S.theme = b.dataset.theme; applyTheme(); save(); renderSettings(); }));
     $("#langSelect").innerHTML = Object.entries(I18N.LANGS).map(([c, d]) => `<option value="${c}" ${S.lang === c ? "selected" : ""}>${d._name}</option>`).join("");
     $("#minimizeOnPlay").checked = S.minimizeOnPlay;
+    $("#autoUpdate").checked = S.autoUpdate;
   }
   function applyTheme() { document.documentElement.dataset.theme = S.theme; }
   $("#langSelect").addEventListener("change", (e) => { S.lang = e.target.value; save(); renderAll(); });
   $("#minimizeOnPlay").addEventListener("change", (e) => { S.minimizeOnPlay = e.target.checked; save(); });
+  $("#autoUpdate").addEventListener("change", (e) => { S.autoUpdate = e.target.checked; save(); });
   $("#btnLogs").addEventListener("click", () => invoke("open_log_dir").catch((e) => toast(String(e), true)));
 
   /* ================= PORNIRE ================= */
@@ -502,11 +696,16 @@
     } catch (e) {
       toast(String(e), true);
     }
-    // informatiile de sistem din sesiunea trecuta apar instant; cele noi vin in fundal
+    meta = await invoke("app_meta").catch(() => meta);
+    $("#appVersion").textContent = "v" + meta.version;
     if (S.sysCache) sys = S.sysCache;
     (await invoke("running_games").catch(() => [])).forEach((id) => running.add(id));
     renderAll();
     checkPaths();
+    // pornit dintr-o scurtatura de pe Desktop?
+    const pending = await invoke("take_pending_launch").catch(() => null);
+    if (pending) launchById(pending);
+    if (S.autoUpdate) setTimeout(() => checkUpdate(false), 2500);
     // daca utilizatorul muta sau reinstaleaza un joc cat launcher-ul e deschis
     let lastCheck = 0;
     window.addEventListener("focus", () => { if (Date.now() - lastCheck > 5000) { lastCheck = Date.now(); checkPaths(); } });
