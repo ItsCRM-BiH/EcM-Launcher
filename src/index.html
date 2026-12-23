@@ -67,6 +67,7 @@
             <div class="hero-box">
               <button class="link-btn" id="btnEdit">✎ <span data-i18n="library.edit"></span></button>
               <button class="link-btn" id="btnFolder">📁 <span data-i18n="library.folder"></span></button>
+              <button class="link-btn" id="btnDiag">🩺 <span data-i18n="diag.button"></span></button>
               <button class="link-btn" id="btnSaves">↺ <span data-i18n="saves.lost"></span></button>
             </div>
             <div class="missing-note" id="missingNote" data-i18n="library.missing" hidden></div>
@@ -276,6 +277,22 @@
       </div>
       <table class="table" id="backupList"></table>
       <p class="hint" data-i18n="saves.hint"></p>
+    </div>
+  </div>
+
+  <!-- ============ DIAGNOSTIC ============ -->
+  <div class="modal" id="diagModal" hidden>
+    <div class="modal-box">
+      <h2 id="diagTitle"></h2>
+      <p id="diagReason" style="line-height:1.5"></p>
+      <div id="diagList" style="margin-top:14px"></div>
+      <p class="hint" id="diagHint"></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="btnDiagLog" data-i18n="settings.logs"></button>
+        <span class="spacer"></span>
+        <button class="btn btn-ghost" id="btnDiagRuntime" data-i18n="diag.openRuntime"></button>
+        <button class="btn btn-play" id="btnDiagClose" data-i18n="diag.ok"></button>
+      </div>
     </div>
   </div>
 

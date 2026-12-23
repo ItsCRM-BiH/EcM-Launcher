@@ -26,6 +26,9 @@
       { id: "2", date: Date.now() / 1000 - 86400, label: "", sizeBytes: 2300000, files: 12 }],
     restore_backup: async () => {}, delete_backup: async () => {}, backups_dir: async () => "/tmp",
     create_shortcut: async ({ name }) => `Desktop/${name}.lnk`,
+    diagnose_exe: async () => ({ arch: "x64", imports: 9, missing: [
+      { dll: "MSVCP140.dll", component: "Visual C++ 2015–2022 (x64)", url: "https://aka.ms/vs/17/release/vc_redist.x64.exe" },
+      { dll: "d3dx9_43.dll", component: "DirectX End-User Runtime (June 2010)", url: "https://www.microsoft.com/download/details.aspx?id=35" }] }),
     runtime_status: async () => [
       { id: "vc64", name: "Visual C++ 2015–2022 (x64)", installed: true, detail: "v14.40", url: "https://aka.ms/vs/17/release/vc_redist.x64.exe" },
       { id: "dx", name: "DirectX End-User Runtime (jocuri vechi)", installed: false, detail: "d3dx9 / xinput1_3", url: "https://www.microsoft.com/download/details.aspx?id=35" },
@@ -132,7 +135,7 @@
     $("#btnPlay").disabled = !g || isMissing;
     $("#btnPlay").title = isMissing ? t("library.missing") : "";
     $("#missingNote").hidden = !isMissing;
-    ["#btnEdit", "#btnFolder", "#btnSaves", "#btnShortcut", "#btnGameSettings"].forEach((sel) => ($(sel).disabled = !g));
+    ["#btnEdit", "#btnFolder", "#btnSaves", "#btnDiag", "#btnShortcut", "#btnGameSettings"].forEach((sel) => ($(sel).disabled = !g));
     $(".console-row").style.display = g ? "" : "none";
     const curP = g ? Engine.matchPreset(g.graphics) : null;
     $("#consoleSeg").innerHTML = Engine.CONSOLE_ORDER.map((id) =>
@@ -216,7 +219,9 @@
       if (g) {
         g.playSeconds = (g.playSeconds || 0) + payload.seconds;
         save();
-        toast(`${t("toast.exited")}: ${g.name} · ${fmtTime(payload.seconds)}`);
+        const crashed = payload.code !== null && payload.code !== 0 && payload.seconds < 20;
+        if (crashed) showDiagnosis(g, payload.code);
+        else toast(`${t("toast.exited")}: ${g.name} · ${fmtTime(payload.seconds)}`);
       }
       renderLibrary();
     });
@@ -521,6 +526,46 @@
     const g = sys?.gpus?.[0];
     $("#gpuChip").innerHTML = g ? `<b style="color:var(--text)">${esc(g.name)}</b><br>${availableVram() ? (availableVram() / 1024).toFixed(1) + " GB VRAM" : ""}` : "—";
   }
+
+  /* ================= DIAGNOSTIC ================= */
+  // coduri NTSTATUS frecvente cand un joc se inchide imediat
+  const CRASH_CODES = {
+    c0000135: "dll", c000007b: "arch", c0000142: "init", c0000005: "access", c0000409: "overrun", c0000374: "heap", c06d007e: "dll",
+  };
+  async function showDiagnosis(g, code) {
+    const hex = code === null || code === undefined ? "" : (code >>> 0).toString(16).padStart(8, "0");
+    const kind = CRASH_CODES[hex] || (code ? "other" : "manual");
+    $("#diagTitle").textContent = kind === "manual" ? `${t("diag.button")}: ${g.name}` : tf("diag.title", { name: g.name });
+    $("#diagReason").innerHTML = (kind !== "manual" ? `<b>${t("diag.reason." + kind)}</b><br><span class="muted">${t("diag.code")}: 0x${hex.toUpperCase()}</span>` : "");
+    $("#diagList").innerHTML = `<p class="muted">${t("runtime.checking")}</p>`;
+    $("#diagHint").textContent = "";
+    $("#diagModal").hidden = false;
+    logUi("warn", `joc inchis cu 0x${hex} (${kind}): ${g.exe}`);
+    if (!isWindows && isTauri) { $("#diagList").innerHTML = ""; $("#diagHint").textContent = t("diag.linux"); return; }
+    try {
+      const d = await invoke("diagnose_exe", { exe: g.exe, workingDir: g.workingDir || null });
+      if (!d.missing.length) {
+        $("#diagList").innerHTML = `<div class="rt-row"><div class="rt-dot ok">✓</div><div><div class="rt-name">${t("diag.allFound")}</div>
+          <div class="rt-detail">${tf("diag.checked", { n: d.imports, arch: d.arch })}</div></div><div></div></div>`;
+        $("#diagHint").textContent = t("diag.hint." + (kind === "arch" ? "arch" : kind === "dll" ? "dllDeep" : "generic"));
+        return;
+      }
+      $("#diagList").innerHTML = d.missing.map((m) => `<div class="rt-row">
+          <div class="rt-dot bad">!</div>
+          <div><div class="rt-name">${esc(m.dll)}</div><div class="rt-detail">${m.component ? esc(m.component) : t("diag.gameFile")}</div></div>
+          <div>${m.url ? `<button class="btn btn-small btn-play" data-url="${esc(m.url)}">${t("runtime.install")}</button>` : ""}</div>
+        </div>`).join("");
+      $$("#diagList [data-url]").forEach((b) => b.addEventListener("click", () => invoke("open_url", { url: b.dataset.url }).catch((e) => toast(String(e), true))));
+      $("#diagHint").textContent = d.missing.some((m) => !m.component) ? t("diag.hint.gameFile") : t("diag.hint.install");
+    } catch (e) {
+      $("#diagList").innerHTML = "";
+      $("#diagHint").textContent = String(e);
+    }
+  }
+  $("#btnDiag").addEventListener("click", () => game() && showDiagnosis(game(), null));
+  $("#btnDiagClose").addEventListener("click", () => ($("#diagModal").hidden = true));
+  $("#btnDiagRuntime").addEventListener("click", () => { $("#diagModal").hidden = true; showPage("runtime"); });
+  $("#btnDiagLog").addEventListener("click", () => invoke("open_log_dir").catch((e) => toast(String(e), true)));
 
   /* ================= SALVARI ================= */
   async function openSaves() {

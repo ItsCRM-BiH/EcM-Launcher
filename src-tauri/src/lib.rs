@@ -1,3 +1,4 @@
+mod diag;
 mod gpu;
 mod runtime;
 mod saves;
@@ -433,7 +434,8 @@ pub fn run() {
             runtime::runtime_status,
             updater::check_update,
             updater::install_update,
-            updater::open_url
+            updater::open_url,
+            diag::diagnose_exe
         ])
         .setup(|app| {
             log::info!("EcM Launcher {} pornit", app.package_info().version);
