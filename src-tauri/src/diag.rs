@@ -19,8 +19,21 @@ pub struct MissingDll {
 pub struct Diagnosis {
     /// "x64" sau "x86"
     pub arch: String,
+    /// executabil compilat pentru consola Xbox (cere biblioteci care nu exista pe PC)
+    pub xbox_console: bool,
     pub imports: usize,
     pub missing: Vec<MissingDll>,
+}
+
+/// Biblioteci de sistem ale consolei Xbox (GDK pentru Xbox One / Series X|S).
+/// Nu exista pe Windows; un exe care le cere e un executabil de consola.
+fn is_xbox_console_dll(dll: &str) -> bool {
+    let d = dll.to_ascii_lowercase();
+    let d = d.trim_end_matches(".dll");
+    d.ends_with("_xs") || d.ends_with("_x")
+        || ["acphal", "xcrdapi", "xmem", "xapu", "xg", "xgameruntime.thunks", "xgameplatform", "xboxgip",
+            "ttsaudio", "xamaudio", "xamlib", "xboxservices", "combase_xbox", "appnotify_xbox"]
+            .contains(&d)
 }
 
 /// DLL-urile cunoscute -> componenta si linkul oficial de descarcare.
@@ -91,6 +104,10 @@ pub fn diagnose(exe: &Path, working_dir: Option<&Path>) -> Result<Diagnosis, Str
         if dirs.iter().any(|d| d.join(lib).is_file()) {
             continue;
         }
+        if is_xbox_console_dll(lib) {
+            missing.push(MissingDll { dll: lib.to_string(), component: Some("Xbox Series X|S".into()), url: None });
+            continue;
+        }
         let comp = component_for(lib, x64);
         missing.push(MissingDll {
             dll: lib.to_string(),
@@ -100,7 +117,8 @@ pub fn diagnose(exe: &Path, working_dir: Option<&Path>) -> Result<Diagnosis, Str
     }
     log::info!("diagnostic {}: {} importuri, lipsesc {:?}", exe.display(), pe.libraries.len(),
         missing.iter().map(|m| &m.dll).collect::<Vec<_>>());
-    Ok(Diagnosis { arch: if x64 { "x64".into() } else { "x86".into() }, imports: pe.libraries.len(), missing })
+    let xbox_console = missing.iter().filter(|m| is_xbox_console_dll(&m.dll)).count() >= 2;
+    Ok(Diagnosis { arch: if x64 { "x64".into() } else { "x86".into() }, xbox_console, imports: pe.libraries.len(), missing })
 }
 
 #[tauri::command]
@@ -119,6 +137,11 @@ mod tests {
         assert!(component_for("VCRUNTIME140_1.dll", false).unwrap().1.ends_with("vc_redist.x86.exe"));
         assert!(component_for("d3dx9_43.dll", true).unwrap().0.contains("DirectX"));
         assert!(component_for("game_engine.dll", true).is_none());
+        for d in ["xg_xs.dll", "d3d12_xs.dll", "xmem.dll", "AcpHal.dll", "xapu.dll", "XCRDAPI.dll"] {
+            assert!(is_xbox_console_dll(d), "{d}");
+        }
+        assert!(!is_xbox_console_dll("steam_api64.dll"));
+        assert!(!is_xbox_console_dll("d3d12.dll"));
     }
 
     /// Executabilul Windows al launcher-ului, daca a fost construit (cross-compile).

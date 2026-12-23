@@ -550,13 +550,17 @@
         $("#diagHint").textContent = t("diag.hint." + (kind === "arch" ? "arch" : kind === "dll" ? "dllDeep" : "generic"));
         return;
       }
+      if (d.xboxConsole) {
+        $("#diagReason").innerHTML = `<b>${t("diag.xbox.title")}</b><br><span class="muted">${t("diag.code")}: 0x${hex.toUpperCase() || "—"}</span>`;
+      }
       $("#diagList").innerHTML = d.missing.map((m) => `<div class="rt-row">
           <div class="rt-dot bad">!</div>
-          <div><div class="rt-name">${esc(m.dll)}</div><div class="rt-detail">${m.component ? esc(m.component) : t("diag.gameFile")}</div></div>
+          <div><div class="rt-name">${esc(m.dll)}</div><div class="rt-detail">${m.component === "Xbox Series X|S" ? t("diag.xbox.dll") : m.component ? esc(m.component) : t("diag.gameFile")}</div></div>
           <div>${m.url ? `<button class="btn btn-small btn-play" data-url="${esc(m.url)}">${t("runtime.install")}</button>` : ""}</div>
         </div>`).join("");
       $$("#diagList [data-url]").forEach((b) => b.addEventListener("click", () => invoke("open_url", { url: b.dataset.url }).catch((e) => toast(String(e), true))));
-      $("#diagHint").textContent = d.missing.some((m) => !m.component) ? t("diag.hint.gameFile") : t("diag.hint.install");
+      $("#diagHint").textContent = d.xboxConsole ? t("diag.xbox.hint")
+        : d.missing.some((m) => !m.component) ? t("diag.hint.gameFile") : t("diag.hint.install");
     } catch (e) {
       $("#diagList").innerHTML = "";
       $("#diagHint").textContent = String(e);
